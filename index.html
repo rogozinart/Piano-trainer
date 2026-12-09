@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano Trainer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f5f5f7; color: #222;
+         display: flex; flex-direction: column; height: 100vh; }
+  header { background: #fff; padding: 12px 20px; border-bottom: 1px solid #e0e0e0;
+           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; }
+  #status { color: #555; font-size: 14px; }
+  #connectBtn { font-size: 14px; padding: 8px 16px; border-radius: 8px; border: 1px solid #ccc;
+                background: #fff; cursor: pointer; }
+  #connectBtn:hover { background: #f0f0f0; }
+  main { display: flex; flex: 1; overflow: hidden; }
+  .sidebar { width: 300px; background: #fff; border-right: 1px solid #e0e0e0;
+             padding: 16px; overflow-y: auto; flex-shrink: 0; }
+  .stage { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+  .mode-tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .mode-tab { flex: 1; min-width: 60px; padding: 8px 6px; border: 1px solid #ddd; background: #fff;
+              border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .mode-tab.active { background: #1976d2; color: #fff; border-color: #1976d2; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; }
+  .field input, .field select, .field textarea {
+    width: 100%; padding: 6px 8px; border: 1px solid #ddd; border-radius: 6px;
+    font-size: 14px; font-family: inherit; }
+  .field textarea { min-height: 80px; font-family: ui-monospace, monospace; font-size: 13px; }
+  .row { display: flex; gap: 8px; }
+  .row .field { flex: 1; }
+  .btn-primary { width: 100%; padding: 12px; background: #1976d2; color: #fff; border: none;
+                 border-radius: 8px; font-size: 16px; cursor: pointer; margin-top: 8px; }
+  .btn-primary:hover { background: #1565c0; }
+  #stopBtn { background: #d32f2f; }
+  #stopBtn:hover { background: #b71c1c; }
+  #score { background: #fff; border-radius: 12px; min-height: 200px; padding: 12px; overflow-x: auto; }
+  #feedback { font-size: 20px; text-align: center; min-height: 40px; font-weight: 500; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .stat { background: #fff; border-radius: 8px; padding: 10px; text-align: center; }
+  .stat .value { font-size: 22px; font-weight: 600; color: #1976d2; }
+  .stat .label { font-size: 12px; color: #666; }
+  .hide { display: none !important; }
+  @media (max-width: 700px) {
+    main { flex-direction: column; }
+    .sidebar { width: 100%; border-right: none; border-bottom: 1px solid #e0e0e0;
+               max-height: 50vh; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎹 Piano Trainer</h1>
+  <button id="connectBtn">Подключить MIDI</button>
+  <span id="status">Не подключено</span>
+</header>
+
+<main>
+  <aside class="sidebar">
+    <div class="mode-tabs">
+      <button class="mode-tab active" data-mode="random">🎲 Случ.</button>
+      <button class="mode-tab" data-mode="melody">📝 Мелодия</button>
+      <button class="mode-tab" data-mode="hands">🙌 Две руки</button>
+      <button class="mode-tab" data-mode="rhythm">🥁 Ритм</button>
+    </div>
+
+    <div id="settings-random">
+      <div class="field">
+        <label>Гамма</label>
+        <select id="scale">
+          <option value="major">Мажор</option>
+          <option value="minor">Минор</option>
+          <option value="pentatonic">Пентатоника</option>
+          <option value="chromatic">Хроматическая</option>
+        </select>
+      </div>
+      <div class="row">
+        <div class="field"><label>Октава от</label>
+          <select id="octLow"><option>2</option><option>3</option><option selected>4</option><option>5</option></select>
+        </div>
+        <div class="field"><label>Октава до</label>
+          <select id="octHigh"><option>3</option><option>4</option><option selected>5</option><option>6</option></select>
+        </div>
+      </div>
+    </div>
+
+    <div id="settings-melody" class="hide">
+      <div class="field">
+        <label>Мелодия (пример: <code>C4 D4 E4 F4:0.5 G4:0.5 A4:1</code>)</label>
+        <textarea id="melodyText">E4:1 E4:1 F4:1 G4:1 G4:1 F4:1 E4:1 D4:1 C4:1 C4:1 D4:1 E4:1 E4:1.5 D4:0.5 D4:2</textarea>
+      </div>
+    </div>
+
+    <div id="settings-hands" class="hide">
+      <div class="field"><label>Правая рука (RH)</label>
+        <textarea id="rhText">E5:1 D5:1 C5:1 D5:1 E5:1 E5:1 E5:2</textarea>
+      </div>
+      <div class="field"><label>Левая рука (LH)</label>
+        <textarea id="lhText">C3:1 G3:1 C3:1 G3:1 C3:1 C3:1 C3:2</textarea>
+      </div>
+    </div>
+
+    <div id="settings-rhythm" class="hide">
+      <div class="row">
+        <div class="field"><label>Темп (BPM)</label>
+          <input type="number" id="tempo" value="80" min="30" max="240">
+        </div>
+        <div class="field"><label>Допуск (в долях)</label>
+          <input type="number" id="tolerance" value="0.25" min="0.05" max="0.5" step="0.05">
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label><input type="checkbox" id="metronome" style="width:auto"> Метроном</label>
+    </div>
+
+    <button id="startBtn" class="btn-primary">Старт</button>
+    <button id="stopBtn" class="btn-primary hide">Стоп</button>
+  </aside>
+
+  <section class="stage">
+    <div id="score">
+      <div style="padding:40px;text-align:center;color:#999">Выберите режим и нажмите «Старт»</div>
+    </div>
+    <div id="feedback">Готово к работе</div>
+    <div class="stats">
+      <div class="stat"><div class="value" id="stat-correct">0</div><div class="label">Верно</div></div>
+      <div class="stat"><div class="value" id="stat-wrong">0</div><div class="label">Ошибок</div></div>
+      <div class="stat"><div class="value" id="stat-streak">0</div><div class="label">Серия</div></div>
+      <div class="stat"><div class="value" id="stat-best">0</div><div class="label">Рекорд</div></div>
+      <div class="stat"><div class="value" id="stat-progress">0%</div><div class="label">Прогресс</div></div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import { Renderer, Stave, StaveNote, Voice, Formatter, Accidental, StaveConnector }
+  from 'https://cdn.jsdelivr.net/npm/vexflow@4.2.3/+esm';
+
+// ---------- УТИЛИТЫ ----------
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const SCALES = {
+  major: [0,2,4,5,7,9,11],
+  minor: [0,2,3,5,7,8,10],
+  pentatonic: [0,2,4,7,9],
+  chromatic: [0,1,2,3,4,5,6,7,8,9,10,11],
+};
+const midiToName = m => NOTE_NAMES[m % 12] + (Math.floor(m/12) - 1);
+const midiToVexKey = m => NOTE_NAMES[m % 12].toLowerCase() + '/' + (Math.floor(m/12) - 1);
+
+function nameToMidi(name) {
+  const m = String(name).trim().match(/^([A-Ga-g]#?)(-?\d+)$/);
+  if (!m) return null;
+  const idx = NOTE_NAMES.indexOf(m[1].toUpperCase());
+  if (idx < 0) return null;
+  return (parseInt(m[2], 10) + 1) * 12 + idx;
+}
+function beatsToVexDuration(b) {
+  if (b >= 4) return 'w';
+  if (b >= 2) return 'h';
+  if (b >= 1) return 'q';
+  if (b >= 0.5) return '8';
+  return '16';
+}
+function vexAccidental(key) {
+  const m = key.match(/^[a-g](#|n|b)?/);
+  if (m && m[1] === '#') return '#';
+  if (m && m[1] === 'b') return 'b';
+  return null;
+}
+
+// ---------- СОСТОЯНИЕ ----------
+const state = {
+  mode: 'random', running: false,
+  steps: [], currentStep: 0, pendingNotes: new Set(),
+  stats: { correct: 0, wrong: 0, streak: 0, best: 0 },
+  tempo: 80, tolerance: 0.25, metronomeOn: false,
+  startTime: 0, expectedTimes: [],
+};
+
+let midiAccess = null, audioCtx = null;
+let metronomeTimer = null, metronomeBeat = 0, metronomeStart = 0;
+let rhythmTimer = null;
+
+// ---------- MIDI ----------
+async function connectMIDI() {
+  if (!navigator.requestMIDIAccess) {
+    setStatus('❌ Web MIDI не поддерживается. Используйте Chrome.'); return;
+  }
+  try {
+    midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+    const inputs = Array.from(midiAccess.inputs.values());
+    if (!inputs.length) { setStatus('❌ MIDI-устройства не найдены'); return; }
+    inputs.forEach(i => i.onmidimessage = onMIDIMessage);
+    setStatus('✅ ' + inputs.map(i => i.name).join(', '));
+    midiAccess.onstatechange = () => {
+      const all = Array.from(midiAccess.inputs.values());
+      setStatus(all.length ? '✅ ' + all.map(i => i.name).join(', ') : '⚠️ Устройство отключено');
+    };
+  } catch (e) { setStatus('❌ ' + e.message); }
+}
+function setStatus(t) { document.getElementById('status').textContent = t; }
+
+// ---------- ЗВУК ----------
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function playClick(strong = false) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.frequency.value = strong ? 1500 : 1000;
+  g.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + 0.06);
+}
+function playFeedback(good) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = good ? 'sine' : 'sawtooth';
+  o.frequency.value = good ? 880 : 220;
+  g.gain.setValueAtTime(0.15, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + 0.2);
+}
+
+// ---------- МЕТРОНОМ ----------
+function startMetronome(originMs) {
+  ensureAudio(); stopMetronome();
+  if (!state.metronomeOn) return;
+  const beatMs = 60000 / state.tempo;
+  metronomeBeat = 0;
+  metronomeStart = originMs ?? performance.now();
+  const tick = () => {
+    if (!state.running) return;
+    const now = performance.now();
+    const expected = Math.floor((now - metronomeStart) / beatMs);
+    while (metronomeBeat <= expected) {
+      playClick(metronomeBeat % 4 === 0);
+      metronomeBeat++;
+    }
+    metronomeTimer = setTimeout(tick, 20);
+  };
+  tick();
+}
+function stopMetronome() { if (metronomeTimer) { clearTimeout(metronomeTimer); metronomeTimer = null; } }
+
+// ---------- ГЕНЕРАЦИЯ ----------
+function randomNote(scale, lo, hi) {
+  const iv = SCALES[scale], cand = [];
+  for (let o = lo; o <= hi; o++) for (const s of iv) cand.push((o+1)*12 + s);
+  return cand[Math.floor(Math.random() * cand.length)];
+}
+function generateRandom() {
+  const scale = document.getElementById('scale').value;
+  let lo = parseInt(document.getElementById('octLow').value);
+  let hi = parseInt(document.getElementById('octHigh').value);
+  if (lo > hi) [lo, hi] = [hi, lo];
+  const steps = [];
+  for (let i = 0; i < 16; i++) {
+    const m = randomNote(scale, lo, hi);
+    steps.push({ notes: [{ midi: m, key: midiToVexKey(m), hand: 'rh', duration: 1 }], duration: 1, played: false });
+  }
+  return steps;
+}
+function parseMelody(text) {
+  const tokens = text.replace(/[|,]/g, ' ').split(/\s+/).filter(Boolean);
+  const steps = [];
+  for (const tok of tokens) {
+    const [ns, ds] = tok.split(':');
+    let midi = nameToMidi(ns);
+    if (midi === null) {
+      const n = parseInt(ns, 10);
+      if (!isNaN(n) && n >= 21 && n <= 108) midi = n; else continue;
+    }
+    const dur = parseFloat(ds) || 1;
+    steps.push({ notes: [{ midi, key: midiToVexKey(midi), hand: 'rh', duration: dur }], duration: dur, played: false });
+  }
+  return steps;
+}
+function parseTwoHands(rhText, lhText) {
+  const rh = rhText.replace(/[|,]/g, ' ').split(/\s+/).filter(Boolean);
+  const lh = lhText.replace(/[|,]/g, ' ').split(/\s+/).filter(Boolean);
+  const len = Math.max(rh.length, lh.length);
+  const steps = [];
+  for (let i = 0; i < len; i++) {
+    const notes = []; let dur = 1;
+    if (rh[i]) {
+      const [ns, ds] = rh[i].split(':');
+      const m = nameToMidi(ns);
+      if (m !== null) { dur = parseFloat(ds) || 1; notes.push({ midi: m, key: midiToVexKey(m), hand: 'rh', duration: dur }); }
+    }
+    if (lh[i]) {
+      const [ns, ds] = lh[i].split(':');
+      const m = nameToMidi(ns);
+      if (m !== null) { const d = parseFloat(ds); if (d) dur = d;
+        notes.push({ midi: m, key: midiToVexKey(m), hand: 'lh', duration: dur }); }
+    }
+    if (notes.length) steps.push({ notes, duration: dur, played: false });
+  }
+  return steps;
+}
+
+// ---------- РЕНДЕР ----------
+function renderScore() {
+  const scoreDiv = document.getElementById('score');
+  scoreDiv.innerHTML = '';
+  if (!state.steps.length) {
+    scoreDiv.innerHTML = '<div style="padding:40px;text-align:center;color:#999">Выберите режим и нажмите «Старт»</div>';
+    return;
+  }
+  const twoHand = state.steps.some(s => s.notes.some(n => n.hand === 'lh'));
+  const width = Math.max(scoreDiv.clientWidth || 800, 300);
+  const renderer = new Renderer(scoreDiv, Renderer.Backends.SVG);
+  renderer.resize(width, twoHand ? 300 : 180);
+  const ctx = renderer.getContext();
+
+  // Разбиваем на такты по 4 доли
+  const measures = []; let cur = []; let cum = 0;
+  for (let i = 0; i < state.steps.length; i++) {
+    cur.push(i); cum += state.steps[i].duration;
+    if (cum >= 4) { measures.push(cur); cur = []; cum = 0; }
+  }
+  if (cur.length) measures.push(cur);
+
+  const mWidth = Math.min(320, (width - 40) / measures.length);
+  let x = 10;
+
+  for (let gi = 0; gi < measures.length; gi++) {
+    const group = measures[gi];
+    if (twoHand) {
+      const tStave = new Stave(x, 20, mWidth);
+      const bStave = new Stave(x, 160, mWidth);
+      if (gi === 0) { tStave.addClef('treble'); bStave.addClef('bass'); }
+      tStave.setContext(ctx).draw(); bStave.setContext(ctx).draw();
+      if (gi === 0) {
+        new StaveConnector(tStave, bStave).setType('singleLeft').setContext(ctx).draw();
+      }
+      const rhN = [], lhN = [];
+      for (const idx of group) {
+        const st = state.steps[idx];
+        const dur = beatsToVexDuration(st.duration);
+        const rNotes = st.notes.filter(n => n.hand === 'rh');
+        const lNotes = st.notes.filter(n => n.hand === 'lh');
+        if (rNotes.length) {
+          const sn = new StaveNote({ keys: rNotes.map(n => n.key), duration: dur });
+          styleNote(sn, idx);
+          rNotes.forEach((n, j) => { const a = vexAccidental(n.key); if (a) sn.addModifier(new Accidental(a), j); });
+          rhN.push(sn);
+        }
+        if (lNotes.length) {
+          const sn = new StaveNote({ keys: lNotes.map(n => n.key), duration: dur, clef: 'bass' });
+          styleNote(sn, idx);
+          lNotes.forEach((n, j) => { const a = vexAccidental(n.key); if (a) sn.addModifier(new Accidental(a), j); });
+          lhN.push(sn);
+        }
+      }
+      try {
+        if (rhN.length) {
+          const v = new Voice({ num_beats: 4, beat_value: 4 }).setStrict(false);
+          v.addTickables(rhN);
+          new Formatter().joinVoices([v]).format([v], mWidth - 40);
+          v.draw(ctx, tStave);
+        }
+        if (lhN.length) {
+          const v = new Voice({ num_beats: 4, beat_value: 4 }).setStrict(false);
+          v.addTickables(lhN);
+          new Formatter().joinVoices([v]).format([v], mWidth - 40);
+          v.draw(ctx, bStave);
+        }
+      } catch (e) { console.warn(e); }
+    } else {
+      const stave = new Stave(x, 40, mWidth);
+      if (gi === 0) stave.addClef('treble');
+      stave.setContext(ctx).draw();
+      const sns = [];
+      for (const idx of group) {
+        const st = state.steps[idx];
+        const dur = beatsToVexDuration(st.duration);
+        const sn = new StaveNote({ keys: st.notes.map(n => n.key), duration: dur });
+        styleNote(sn, idx);
+        st.notes.forEach((n, j) => { const a = vexAccidental(n.key); if (a) sn.addModifier(new Accidental(a), j); });
+        sns.push(sn);
+      }
+      try {
+        const v = new Voice({ num_beats: 4, beat_value: 4 }).setStrict(false);
+        v.addTickables(sns);
+        new Formatter().joinVoices([v]).format([v], mWidth - 40);
+        v.draw(ctx, stave);
+      } catch (e) { console.warn(e); }
+    }
+    x += mWidth + 10;
+  }
+}
+
+function styleNote(sn, idx) {
+  if (idx < state.currentStep) sn.setStyle({ fillStyle: '#2e7d32', strokeStyle: '#2e7d32' });
+  else if (idx === state.currentStep) sn.setStyle({ fillStyle: '#c62828', strokeStyle: '#c62828' });
+  else sn.setStyle({ fillStyle: '#9e9e9e', strokeStyle: '#9e9e9e' });
+}
+
+// ---------- ЛОГИКА ----------
+function startGame() {
+  ensureAudio();
+  state.tempo = parseInt(document.getElementById('tempo').value) || 80;
+  state.tolerance = parseFloat(document.getElementById('tolerance').value) || 0.25;
+
+  let steps = [];
+  if (state.mode === 'random') steps = generateRandom();
+  else if (state.mode === 'melody' || state.mode === 'rhythm')
+    steps = parseMelody(document.getElementById('melodyText').value);
+  else if (state.mode === 'hands')
+    steps = parseTwoHands(document.getElementById('rhText').value, document.getElementById('lhText').value);
+
+  if (!steps.length) { setFeedback('❌ Нет нот для тренировки'); return; }
+
+  state.steps = steps;
+  state.currentStep = 0;
+  state.pendingNotes = new Set();
+  state.running = true;
+  state.stats = { correct: 0, wrong: 0, streak: 0, best: 0 };
+
+  // Тайминги: 2 доли lead-in
+  const beatMs = 60000 / state.tempo;
+  state.startTime = performance.now();
+  state.expectedTimes = [];
+  let cumMs = 2 * beatMs;
+  for (const st of steps) {
+    state.expectedTimes.push(cumMs);
+    cumMs += st.duration * beatMs;
+  }
+
+  prepareStep();
+  document.getElementById('startBtn').classList.add('hide');
+  document.getElementById('stopBtn').classList.remove('hide');
+  setFeedback('🎵 Играйте!');
+  updateStats();
+  renderScore();
+
+  if (state.metronomeOn) startMetronome(state.startTime);
+  if (state.mode === 'rhythm') startRhythmCheck();
+}
+
+function prepareStep() {
+  state.pendingNotes = new Set();
+  if (state.currentStep >= state.steps.length) return;
+  state.steps[state.currentStep].notes.forEach(n => state.pendingNotes.add(n.midi));
+}
+
+function stopGame() {
+  state.running = false;
+  stopMetronome(); stopRhythmCheck();
+  document.getElementById('startBtn').classList.remove('hide');
+  document.getElementById('stopBtn').classList.add('hide');
+  setFeedback('⏸ Остановлено');
+}
+function setFeedback(t) { document.getElementById('feedback').textContent = t; }
+function updateStats() {
+  const s = state.stats;
+  document.getElementById('stat-correct').textContent = s.correct;
+  document.getElementById('stat-wrong').textContent = s.wrong;
+  document.getElementById('stat-streak').textContent = s.streak;
+  document.getElementById('stat-best').textContent = s.best;
+  const done = state.currentStep, total = state.steps.length;
+  document.getElementById('stat-progress').textContent = total ? Math.round(done/total*100) + '%' : '0%';
+}
+
+// ---------- ПРОВЕРКА РИТМА ----------
+function startRhythmCheck() {
+  stopRhythmCheck();
+  rhythmTimer = setInterval(() => {
+    if (!state.running || state.currentStep >= state.steps.length) return;
+    const elapsed = performance.now() - state.startTime;
+    const expected = state.expectedTimes[state.currentStep];
+    const toleranceMs = state.tolerance * (60000 / state.tempo);
+    if (elapsed > expected + toleranceMs + 100) {
+      // Пропуск
+      state.stats.wrong++; state.stats.streak = 0;
+      playFeedback(false);
+      advanceStep(true);
+      setFeedback('⏱ Пропущена нота');
+      updateStats();
+    }
+  }, 60);
+}
+function stopRhythmCheck() { if (rhythmTimer) { clearInterval(rhythmTimer); rhythmTimer = null; } }
+
+// ---------- MIDI-СОБЫТИЯ ----------
+function onMIDIMessage(e) {
+  if (!state.running) return;
+  const [status, note, vel] = e.data;
+  if ((status & 0xf0) !== 0x90 || vel === 0) return;
+  handleNote(note);
+}
+
+function handleNote(midi) {
+  if (!state.running || state.currentStep >= state.steps.length) return;
+  if (!state.pendingNotes.has(midi)) return; // уже сыграна
+
+  const step = state.steps[state.currentStep];
+  const expected = step.notes.map(n => n.midi);
+
+  if (!expected.includes(midi)) {
+    state.stats.wrong++; state.stats.streak = 0;
+    playFeedback(false);
+    setFeedback(`❌ ${midiToName(midi)} — не та. Нужна: ${expected.map(midiToName).join(' / ')}`);
+    updateStats(); return;
+  }
+
+  // Timing (только ритм-режим)
+  if (state.mode === 'rhythm') {
+    const elapsed = performance.now() - state.startTime;
+    const exp = state.expectedTimes[state.currentStep];
+    const diff = (elapsed - exp) / (60000 / state.tempo);
+    if (Math.abs(diff) > state.tolerance) {
+      state.stats.wrong++; state.stats.streak = 0;
+      playFeedback(false);
+      setFeedback(`❌ ${midiToName(midi)} — не в ритм (${diff > 0 ? 'поздно' : 'рано'})`);
+      state.pendingNotes.delete(midi);
+      if (state.pendingNotes.size === 0) advanceStep(true);
+      else { renderScore(); updateStats(); }
+      return;
+    }
+  }
+
+  // Верно
+  state.pendingNotes.delete(midi);
+  state.stats.correct++; state.stats.streak++;
+  if (state.stats.streak > state.stats.best) state.stats.best = state.stats.streak;
+  playFeedback(true);
+
+  if (state.pendingNotes.size === 0) advanceStep();
+  else { setFeedback(`✅ ${midiToName(midi)} — осталось ${state.pendingNotes.size}`); renderScore(); updateStats(); }
+}
+
+function advanceStep(silent = false) {
+  state.steps[state.currentStep].played = true;
+  state.currentStep++;
+  if (state.currentStep >= state.steps.length) {
+    setFeedback('🎉 Пройдено! Отличная работа!');
+    state.running = false;
+    stopMetronome(); stopRhythmCheck();
+    document.getElementById('startBtn').classList.remove('hide');
+    document.getElementById('stopBtn').classList.add('hide');
+    renderScore(); updateStats(); return;
+  }
+  prepareStep();
+  if (!silent) setFeedback('✅ Верно!');
+  renderScore(); updateStats();
+}
+
+// ---------- UI ----------
+document.getElementById('connectBtn').addEventListener('click', connectMIDI);
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('stopBtn').addEventListener('click', stopGame);
+document.getElementById('metronome').addEventListener('change', e => {
+  state.metronomeOn = e.target.checked;
+  if (state.running && state.metronomeOn) startMetronome(state.startTime);
+  else stopMetronome();
+});
+
+document.querySelectorAll('.mode-tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.mode-tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    state.mode = t.dataset.mode;
+    document.getElementById('settings-random').classList.toggle('hide', state.mode !== 'random');
+    document.getElementById('settings-melody').classList.toggle('hide', !(state.mode === 'melody' || state.mode === 'rhythm'));
+    document.getElementById('settings-hands').classList.toggle('hide', state.mode !== 'hands');
+    document.getElementById('settings-rhythm').classList.toggle('hide', state.mode !== 'rhythm');
+  });
+});
+
+window.addEventListener('resize', () => { if (state.steps.length) renderScore(); });
+</script>
+</body>
+</html>
